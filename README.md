@@ -65,6 +65,29 @@ touched by the script.
 
 Back up or move that folder to carry a board between machines.
 
+## Standalone .exe
+
+```sh
+npm run dist
+```
+
+Produces two things in `dist/`, both needing nothing installed to run:
+
+| | What it is | Notes |
+|---|---|---|
+| `DebuffTracker.exe` | **76 MB single file** | Copy it anywhere and double-click. Self-extracts to `%TEMP%\DebuffTracker` on first launch and reuses that, so only the first start is slow. |
+| `win-unpacked\` | 272 MB folder | `Debuff Tracker.exe` inside starts instantly. Use this if you'd rather keep a folder than wait on extraction. |
+
+Both read and write the same board as `npm start` — `%APPDATA%\debuff-tracker\`. The
+data folder name is pinned in `main.js` (`app.setName`) so the packaged app and a dev
+run can't drift onto separate boards.
+
+The exe is **unsigned**, so SmartScreen will warn the first time: *More info →
+Run anyway*. Signing needs a paid code-signing certificate.
+
+`npm run dist` regenerates `build/icon.ico` first — the icon is drawn procedurally by
+`tools/make-icon.mjs`, no image editor needed. Change the colours or shape there.
+
 ## Development
 
 ```sh
@@ -91,3 +114,17 @@ $env:ELECTRON_RUN_AS_NODE=$null; npm start # powershell
 ```
 
 **Picker says "No icons found"** — run `npm run fetch-icons`.
+
+**`npm run dist` fails with `Cannot create symbolic link ... libcrypto.dylib`** —
+electron-builder's code-signing bundle contains macOS symlinks, and Windows refuses to
+create them without Developer Mode or an elevated shell. That bundle is only needed for
+signing, which we don't do, so seed its cache by hand once, skipping the macOS folder:
+
+```sh
+CACHE="$LOCALAPPDATA/electron-builder/Cache/winCodeSign"
+./node_modules/7zip-bin/win/x64/7za.exe x "$CACHE"/<id>.7z \
+  -o"$CACHE/winCodeSign-2.6.0" '-xr!darwin' -y
+```
+
+`npm run dist` then finds `winCodeSign-2.6.0` already present and skips the download.
+Enabling Windows Developer Mode fixes it permanently instead.

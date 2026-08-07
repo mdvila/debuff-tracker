@@ -2,14 +2,44 @@
   "name": "debuff-tracker",
   "version": "1.0.0",
   "description": "A simple desktop board for tracking stacking status effects across characters.",
+  "author": "mdvila",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
     "fetch-icons": "node tools/fetch-icons.mjs",
-    "selftest": "electron . --selftest"
+    "selftest": "electron . --selftest",
+    "icon": "node tools/make-icon.mjs",
+    "dist": "node tools/make-icon.mjs && electron-builder --win"
   },
   "devDependencies": {
-    "electron": "^32.0.0"
+    "electron": "^32.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.mdvila.debufftracker",
+    "productName": "Debuff Tracker",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**",
+      "tools/selftest.js",
+      "assets/icons/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "DebuffTracker.exe",
+      "unpackDirName": "DebuffTracker"
+    }
   }
 }

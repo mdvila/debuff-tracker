@@ -1,17 +1,29 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
-const { pathToFileURL } = require('node:url');
 
 const BUNDLED_ICONS = path.join(__dirname, 'assets', 'icons');
 const ICON_SETS = ['limbus', 'tabletop'];
 const SELFTEST = process.argv.includes('--selftest');
 const IMAGE_EXT = new Set(['.png', '.svg', '.jpg', '.jpeg', '.webp', '.gif']);
+const MIME = {
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+};
 
 let userIconsDir;  // userData/icons  — icons the user imported
 let dataFile;      // userData/data.json
+
+// Pin the data folder name. Electron would otherwise derive it from productName
+// once packaged, so the .exe and a `npm start` dev run would drift onto two
+// separate boards. Must be set before the app is ready.
+app.setName('debuff-tracker');
 
 /* --------------------------------------------------------------- icon:// */
 
@@ -183,6 +195,7 @@ app.whenReady().then(() => {
   // Keep the self-test off the real board, and always start it from empty —
   // otherwise a previous run's saved board leaks into this one.
   if (SELFTEST) {
+    console.log('real userData would be:', app.getPath('userData'));
     app.setPath('userData', path.join(app.getPath('temp'), 'debuff-tracker-selftest'));
     require('node:fs').rmSync(path.join(app.getPath('userData'), 'data.json'), { force: true });
   }
@@ -190,10 +203,18 @@ app.whenReady().then(() => {
   userIconsDir = path.join(app.getPath('userData'), 'icons');
   dataFile = path.join(app.getPath('userData'), 'data.json');
 
-  protocol.handle('icon', (req) => {
+  // Read through fs rather than fetching a file:// URL — fs is asar-aware, so
+  // this keeps working once the app is packaged into an .exe.
+  protocol.handle('icon', async (req) => {
     const full = resolveIcon(req.url);
     if (!full) return new Response('Not found', { status: 404 });
-    return net.fetch(pathToFileURL(full).toString());
+    try {
+      const body = await fs.readFile(full);
+      const type = MIME[path.extname(full).toLowerCase()] || 'application/octet-stream';
+      return new Response(body, { headers: { 'content-type': type } });
+    } catch {
+      return new Response('Not found', { status: 404 });
+    }
   });
 
   ipcMain.handle('icons:list', listIcons);

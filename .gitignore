@@ -1,5 +1,6 @@
 node_modules/
 dist/
+build/
 *.log
 
 # Downloaded by `npm run fetch-icons`. Third-party art (Project Moon /
