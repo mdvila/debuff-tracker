@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.log
+
+# Downloaded by `npm run fetch-icons`. Third-party art (Project Moon /
+# game-icons.net) is regenerable, so it stays out of the repo.
+assets/icons/

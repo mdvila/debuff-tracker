@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; img-src icon:; style-src 'self'; script-src 'self';">
+  <title>Debuff Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <main id="board-pane">
+    <header class="pane-head">
+      <h1>Debuff Tracker</h1>
+      <span id="save-state" class="save-state"></span>
+    </header>
+
+    <div id="board" class="board"></div>
+
+    <p id="board-empty" class="empty-hint" hidden>
+      No characters yet. Add one to start tracking.
+    </p>
+
+    <button id="add-character" class="add-character" type="button">+ Add character</button>
+  </main>
+
+  <aside id="side-pane">
+
+    <section class="panel">
+      <h2>Legend</h2>
+      <p class="panel-hint">Pick a symbol and write what it means in this game.</p>
+      <div id="legend" class="legend"></div>
+      <button id="add-legend" class="ghost-btn" type="button">+ Add row</button>
+    </section>
+
+    <section class="panel">
+      <h2>Saved lists</h2>
+      <div class="row-inline">
+        <input id="preset-name" type="text" placeholder="List name…" autocomplete="off">
+        <button id="preset-save" class="ghost-btn" type="button">Save</button>
+      </div>
+      <div id="presets" class="presets"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Icons</h2>
+      <div class="row-inline">
+        <button id="import-icon" class="ghost-btn" type="button">Import icon…</button>
+        <button id="open-folder" class="ghost-btn" type="button" title="Open the folder where your board and imported icons are stored">Data folder</button>
+      </div>
+      <p id="icon-count" class="panel-hint"></p>
+    </section>
+
+  </aside>
+
+  <!-- Symbol picker: a filterable dropdown. The library runs to hundreds of
+       icons, so a plain <select> is unusable. -->
+  <div id="picker" class="picker" hidden>
+    <div class="picker-box" role="dialog" aria-label="Choose a symbol">
+      <input id="picker-search" type="text" placeholder="Search symbols…" autocomplete="off">
+      <div class="picker-sets" id="picker-sets"></div>
+      <div id="picker-results" class="picker-results"></div>
+      <div class="picker-foot">
+        <span id="picker-count"></span>
+        <button id="picker-close" class="ghost-btn" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="store.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "debuff-tracker",
+  "version": "1.0.0",
+  "description": "A simple desktop board for tracking stacking status effects across characters.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "fetch-icons": "node tools/fetch-icons.mjs",
+    "selftest": "electron . --selftest"
+  },
+  "devDependencies": {
+    "electron": "^32.0.0"
+  }
+}
