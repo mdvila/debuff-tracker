@@ -80,10 +80,29 @@ function chipEl(character, chip) {
   return el;
 }
 
-function rowEl(character) {
+function rowEl(character, index, total) {
   const row = document.createElement('div');
   row.className = 'char-row' + (character.anchored ? '' : ' unanchored');
   row.dataset.charId = character.id;
+
+  // Dedicated handle: dragging anywhere else in the row would fight with the
+  // name field and with chip reordering.
+  const grip = document.createElement('span');
+  grip.className = 'row-grip';
+  grip.draggable = true;
+  grip.textContent = '⠿';
+  grip.title = 'Drag to move this character up or down';
+  row.append(grip);
+
+  const init = document.createElement('input');
+  init.type = 'text';
+  init.inputMode = 'numeric';
+  init.className = 'char-init';
+  init.value = character.init === null ? '' : character.init;
+  init.placeholder = '—';
+  init.dataset.act = 'init';
+  init.title = 'Initiative';
+  row.append(init);
 
   const name = document.createElement('input');
   name.type = 'text';
@@ -107,6 +126,20 @@ function rowEl(character) {
   add.textContent = '+';
   add.title = 'Add a status to this character';
 
+  const up = document.createElement('button');
+  up.className = 'icon-btn arrow';
+  up.dataset.act = 'move-up';
+  up.textContent = '▲';
+  up.title = 'Move up';
+  up.disabled = index === 0;
+
+  const down = document.createElement('button');
+  down.className = 'icon-btn arrow';
+  down.dataset.act = 'move-down';
+  down.textContent = '▼';
+  down.title = 'Move down';
+  down.disabled = index === total - 1;
+
   const anchor = document.createElement('button');
   anchor.className = 'icon-btn anchor-btn ' + (character.anchored ? 'on' : 'off');
   anchor.dataset.act = 'anchor';
@@ -121,26 +154,38 @@ function rowEl(character) {
   del.textContent = '×';
   del.title = 'Remove this character';
 
-  actions.append(add, anchor, del);
+  actions.append(add, up, down, anchor, del);
   row.append(actions);
   return row;
 }
 
 function renderBoard() {
-  board.replaceChildren(...state.characters.map(rowEl));
-  boardEmpty.hidden = state.characters.length > 0;
+  const total = state.characters.length;
+  board.replaceChildren(...state.characters.map((c, i) => rowEl(c, i, total)));
+  boardEmpty.hidden = total > 0;
+  $('#sort-init').disabled = total < 2;
 }
 
 /* ----------------------------------------------------------- board events */
 
 board.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-act]');
-  if (!btn || btn.dataset.act === 'name') return;
+  if (!btn || btn.dataset.act === 'name' || btn.dataset.act === 'init') return;
 
   const row = btn.closest('.char-row');
   const character = findChar(row.dataset.charId);
   if (!character) return;
   const act = btn.dataset.act;
+
+  if (act === 'move-up' || act === 'move-down') {
+    const from = state.characters.indexOf(character);
+    const to = from + (act === 'move-up' ? -1 : 1);
+    if (to < 0 || to >= state.characters.length) return;
+    state.characters.splice(to, 0, state.characters.splice(from, 1)[0]);
+    renderBoard();
+    save();
+    return;
+  }
 
   if (act === 'inc' || act === 'dec') {
     const chipNode = btn.closest('.chip');
@@ -190,17 +235,51 @@ board.addEventListener('click', (e) => {
   }
 });
 
-// Typing a name must not trigger a redraw, or the field loses focus mid-word.
+// Typing must not trigger a redraw, or the field loses focus mid-word.
 board.addEventListener('input', (e) => {
-  if (e.target.dataset.act !== 'name') return;
+  const act = e.target.dataset.act;
+  if (act !== 'name' && act !== 'init') return;
   const character = findChar(e.target.closest('.char-row').dataset.charId);
   if (!character) return;
-  character.name = e.target.value;
+
+  if (act === 'name') {
+    character.name = e.target.value;
+  } else {
+    const raw = e.target.value.trim();
+    const n = Number.parseInt(raw, 10);
+    character.init = raw === '' || Number.isNaN(n) ? null : n;
+  }
+  save();
+});
+
+/* ------------------------------------------------- sort by initiative */
+
+function updateSortLabel() {
+  const btn = $('#sort-init');
+  // The arrow shows what the next click will do, so it's never ambiguous.
+  btn.textContent = `Sort by init ${state.initSortDesc ? '↓' : '↑'}`;
+  btn.title = state.initSortDesc
+    ? 'Reorder characters by initiative, highest first'
+    : 'Reorder characters by initiative, lowest first';
+}
+
+$('#sort-init').addEventListener('click', () => {
+  const dir = state.initSortDesc ? -1 : 1;
+  state.characters.sort((a, b) => {
+    // Blanks always sink to the bottom, whichever way round the sort runs.
+    if (a.init === null && b.init === null) return 0;
+    if (a.init === null) return 1;
+    if (b.init === null) return -1;
+    return (a.init - b.init) * dir;
+  });
+  state.initSortDesc = !state.initSortDesc;
+  updateSortLabel();
+  renderBoard();
   save();
 });
 
 $('#add-character').addEventListener('click', () => {
-  state.characters.push({ id: uid(), name: '', anchored: true, chips: [] });
+  state.characters.push({ id: uid(), name: '', init: null, anchored: true, chips: [] });
   renderBoard();
   save();
   const inputs = board.querySelectorAll('.char-name');
@@ -210,11 +289,23 @@ $('#add-character').addEventListener('click', () => {
 /* -------------------------------------------------- drag to reorder chips */
 /* Only while a row is unanchored, and only within that same row.            */
 
-let drag = null;   // { charId, chipId }
+let drag = null;      // { charId, chipId } — a chip moving within its row
+let rowDrag = null;   // charId — a whole character row moving up or down
 
 board.addEventListener('dragstart', (e) => {
-  const chip = e.target.closest('.chip');
   const row = e.target.closest('.char-row');
+
+  // The grip drags the whole row, regardless of anchor state.
+  if (e.target.closest('.row-grip')) {
+    rowDrag = row.dataset.charId;
+    row.classList.add('row-dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', rowDrag);
+    e.dataTransfer.setDragImage(row, 24, row.offsetHeight / 2);
+    return;
+  }
+
+  const chip = e.target.closest('.chip');
   if (!chip || !row || !row.classList.contains('unanchored')) {
     e.preventDefault();   // anchored rows don't move
     return;
@@ -226,12 +317,35 @@ board.addEventListener('dragstart', (e) => {
 });
 
 function clearDropMarks() {
-  for (const el of board.querySelectorAll('.drop-before, .drop-after')) {
-    el.classList.remove('drop-before', 'drop-after');
+  for (const el of board.querySelectorAll('.drop-before, .drop-after, .drop-above, .drop-below')) {
+    el.classList.remove('drop-before', 'drop-after', 'drop-above', 'drop-below');
   }
 }
 
+/** Where a row being dragged would land: an index into state.characters. */
+function rowDropTarget(e) {
+  const over = e.target.closest('.char-row');
+  const from = state.characters.findIndex((c) => c.id === rowDrag);
+  if (!over || over.dataset.charId === rowDrag) return { from, to: null, over: null };
+
+  const box = over.getBoundingClientRect();
+  const below = e.clientY >= box.top + box.height / 2;
+  const overIndex = state.characters.findIndex((c) => c.id === over.dataset.charId);
+  let to = overIndex + (below ? 1 : 0);
+  if (from < to) to--;                    // the source is spliced out first
+  return { from, to, over, below };
+}
+
 board.addEventListener('dragover', (e) => {
+  if (rowDrag) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    clearDropMarks();
+    const { over, below } = rowDropTarget(e);
+    if (over) over.classList.add(below ? 'drop-below' : 'drop-above');
+    return;
+  }
+
   if (!drag) return;
   const row = e.target.closest('.char-row');
   // Refuse cross-row drops: the requirement is rearranging within one line.
@@ -248,6 +362,18 @@ board.addEventListener('dragover', (e) => {
 });
 
 board.addEventListener('drop', (e) => {
+  if (rowDrag) {
+    e.preventDefault();
+    const { from, to } = rowDropTarget(e);
+    if (from >= 0 && to !== null && to !== from) {
+      state.characters.splice(to, 0, state.characters.splice(from, 1)[0]);
+      save();
+    }
+    rowDrag = null;
+    renderBoard();
+    return;
+  }
+
   if (!drag) return;
   const row = e.target.closest('.char-row');
   if (!row || row.dataset.charId !== drag.charId) return;
@@ -284,8 +410,10 @@ board.addEventListener('drop', (e) => {
 
 board.addEventListener('dragend', () => {
   drag = null;
+  rowDrag = null;
   clearDropMarks();
   for (const el of board.querySelectorAll('.dragging')) el.classList.remove('dragging');
+  for (const el of board.querySelectorAll('.row-dragging')) el.classList.remove('row-dragging');
 });
 
 /* ----------------------------------------------------------------- legend */
@@ -586,6 +714,7 @@ window.addEventListener('beforeunload', () => { window.Store.flushNow(); });
 (async function init() {
   await refreshIcons();
   state = await window.Store.load();
+  updateSortLabel();
   renderBoard();
   renderLegend();
   renderPresets();

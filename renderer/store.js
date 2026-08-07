@@ -17,6 +17,7 @@ window.Store = (() => {
       characters: [],
       legend: [],
       presets: [],
+      initSortDesc: true,   // direction the next "Sort by init" click will use
     };
   }
 
@@ -28,6 +29,7 @@ window.Store = (() => {
     base.characters = (Array.isArray(raw.characters) ? raw.characters : []).map((c) => ({
       id: c.id || crypto.randomUUID(),
       name: typeof c.name === 'string' ? c.name : '',
+      init: Number.isFinite(c.init) ? c.init : null,
       anchored: c.anchored !== false,
       chips: (Array.isArray(c.chips) ? c.chips : [])
         .filter((ch) => ch && typeof ch.symbolId === 'string')
@@ -53,6 +55,7 @@ window.Store = (() => {
       })),
     }));
 
+    if (typeof raw.initSortDesc === 'boolean') base.initSortDesc = raw.initSortDesc;
     return base;
   }
 

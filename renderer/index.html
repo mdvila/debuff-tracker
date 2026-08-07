@@ -12,7 +12,11 @@
   <main id="board-pane">
     <header class="pane-head">
       <h1>Debuff Tracker</h1>
-      <span id="save-state" class="save-state"></span>
+      <div class="head-actions">
+        <button id="sort-init" class="ghost-btn" type="button"
+                title="Reorder the characters by their initiative number">Sort by init ↓</button>
+        <span id="save-state" class="save-state"></span>
+      </div>
     </header>
 
     <div id="board" class="board"></div>

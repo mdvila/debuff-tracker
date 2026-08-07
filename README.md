@@ -3,8 +3,8 @@
 A desktop board for tracking stacking status effects across characters during a game.
 
 ```
-Norma   [−] (Rupture) 5 [+]   [−] (Bleed) 1 [+]     +  ⚓
-Sofia   [−] (Sinking) 4 [+]   [−] (Poise) 9 [+]     +  ⚓
+⠿ [18] Norma   [−] (Rupture) 5 [+]   [−] (Bleed) 1 [+]     +  ▲ ▼ ⚓ ×
+⠿ [ 7] Sofia   [−] (Sinking) 4 [+]   [−] (Poise)  9 [+]    +  ▲ ▼ ⚓ ×
 ```
 
 ## Running it
@@ -20,6 +20,14 @@ npm start
 **Board (left)**
 
 - **+ Add character** adds a row. Click the name to rename it; it saves as you type.
+- The box left of the name is **initiative**. Leave it blank if you don't use one.
+- **Sort by init** in the header reorders every character by that number. The arrow on the
+  button shows what the next click will do — `↓` highest first, `↑` lowest first — and it
+  flips each time, so one button covers both conventions. Blank initiatives always sink to
+  the bottom either way. Sorting is manual, so numbers can be typed without rows jumping around.
+- Move a character with the **▲ ▼** buttons, or drag the **⠿** grip on the far left. The
+  grip is a separate handle so row dragging never collides with editing a name or
+  rearranging chips.
 - The row's **+** button attaches a status. The picker is searchable — just start typing.
 - Each status is a chip: **−**, icon, number, **+**, and **×** to remove it. Values stop at 0.
 - **⚓ Anchor** at the end of the row locks the symbols in place. This is the default, so

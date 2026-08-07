@@ -161,7 +161,7 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
-    minWidth: 760,
+    minWidth: 880,
     minHeight: 420,
     backgroundColor: '#14161c',
     title: 'Debuff Tracker',
