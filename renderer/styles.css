@@ -188,8 +188,23 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   font-size: 16px;
   font-weight: 600;
   padding: 0 2px;
+  border-radius: 5px;
+  cursor: text;
 }
 .chip-value.zero { color: var(--muted); }
+.chip-value:hover { background: var(--raised-hi); }
+.chip-value:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+
+/* The same slot, turned into a text box: wide enough for "+12". */
+.chip-value-input {
+  width: 46px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 1px 2px;
+  border-radius: 5px;
+}
 
 .step {
   width: 28px;

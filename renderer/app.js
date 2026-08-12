@@ -62,6 +62,9 @@ function chipEl(character, chip) {
 
   const value = document.createElement('span');
   value.className = 'chip-value' + (chip.value === 0 ? ' zero' : '');
+  value.dataset.act = 'edit-value';
+  value.tabIndex = 0;
+  value.title = 'Click to type a number — 12 replaces, +5 adds, -3 subtracts';
   value.textContent = chip.value;
 
   const plus = document.createElement('button');
@@ -78,6 +81,71 @@ function chipEl(character, chip) {
 
   el.append(minus, iconImg(chip.symbolId, 'chip-icon'), value, plus, drop);
   return el;
+}
+
+/* ------------------------------------------------------------- chip values */
+
+/** Refresh one chip's number in place — a full redraw would flicker every icon. */
+function paintChipValue(chipNode, chip) {
+  const valueNode = chipNode.querySelector('.chip-value');
+  if (!valueNode) return;   // the row was redrawn out from under an edit
+  valueNode.textContent = chip.value;
+  valueNode.classList.toggle('zero', chip.value === 0);
+  chipNode.querySelector('[data-act="dec"]').disabled = chip.value <= 0;
+}
+
+/**
+ * Apply what was typed into a chip's edit box: a bare number replaces the value,
+ * +N adds, -N subtracts. Anything else is ignored. Returns true if it changed.
+ */
+function applyValueEdit(chip, raw) {
+  const m = raw.trim().match(/^([+-])?(\d+)$/);
+  if (!m) return false;
+  const n = Number(m[2]);
+  const next = Math.max(0,
+    m[1] === '+' ? chip.value + n
+      : m[1] === '-' ? chip.value - n
+        : n);
+  if (next === chip.value) return false;
+  chip.value = next;
+  return true;
+}
+
+/** Turn a chip's number into a text box. Enter or blur commits, Escape cancels. */
+function beginValueEdit(valueNode, chip) {
+  const chipNode = valueNode.closest('.chip');
+  const wasDraggable = chipNode.draggable;
+  // An <input> inside a draggable element can't be text-selected in Chromium,
+  // so an unanchored row would be uneditable without this.
+  chipNode.draggable = false;
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'chip-value-input';
+  input.inputMode = 'numeric';
+  input.value = String(chip.value);
+  input.title = '12 replaces · +5 adds · -3 subtracts';
+
+  let done = false;
+  const finish = (commit) => {
+    if (done) return;
+    done = true;
+    const changed = commit && applyValueEdit(chip, input.value);
+    chipNode.draggable = wasDraggable;
+    input.replaceWith(valueNode);
+    paintChipValue(chipNode, chip);
+    if (changed) save();
+  };
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+
+  valueNode.replaceWith(input);
+  input.focus();
+  input.select();
 }
 
 function rowEl(character, index, total) {
@@ -126,6 +194,13 @@ function rowEl(character, index, total) {
   add.textContent = '+';
   add.title = 'Add a status to this character';
 
+  const clear = document.createElement('button');
+  clear.className = 'icon-btn';
+  clear.dataset.act = 'clear-row';
+  clear.textContent = '⊘';
+  clear.title = 'Clear this character’s statuses';
+  clear.disabled = character.chips.length === 0;
+
   const up = document.createElement('button');
   up.className = 'icon-btn arrow';
   up.dataset.act = 'move-up';
@@ -154,7 +229,7 @@ function rowEl(character, index, total) {
   del.textContent = '×';
   del.title = 'Remove this character';
 
-  actions.append(add, up, down, anchor, del);
+  actions.append(add, clear, up, down, anchor, del);
   row.append(actions);
   return row;
 }
@@ -164,6 +239,7 @@ function renderBoard() {
   board.replaceChildren(...state.characters.map((c, i) => rowEl(c, i, total)));
   boardEmpty.hidden = total > 0;
   $('#sort-init').disabled = total < 2;
+  $('#clear-statuses').disabled = !state.characters.some((c) => c.chips.length);
 }
 
 /* ----------------------------------------------------------- board events */
@@ -192,19 +268,29 @@ board.addEventListener('click', (e) => {
     const chip = character.chips.find((c) => c.id === chipNode.dataset.chipId);
     if (!chip) return;
     chip.value = Math.max(0, chip.value + (act === 'inc' ? 1 : -1));
-
-    // Patch in place — a full redraw here would flicker every icon.
-    const valueNode = chipNode.querySelector('.chip-value');
-    valueNode.textContent = chip.value;
-    valueNode.classList.toggle('zero', chip.value === 0);
-    chipNode.querySelector('[data-act="dec"]').disabled = chip.value <= 0;
+    paintChipValue(chipNode, chip);
     save();
+    return;
+  }
+
+  if (act === 'edit-value') {
+    const chipNode = btn.closest('.chip');
+    const chip = character.chips.find((c) => c.id === chipNode.dataset.chipId);
+    if (chip) beginValueEdit(btn, chip);
     return;
   }
 
   if (act === 'drop-chip') {
     const chipId = btn.closest('.chip').dataset.chipId;
     character.chips = character.chips.filter((c) => c.id !== chipId);
+    renderBoard();
+    save();
+    return;
+  }
+
+  if (act === 'clear-row') {
+    if (!character.chips.length) return;
+    character.chips = [];
     renderBoard();
     save();
     return;
@@ -219,7 +305,9 @@ board.addEventListener('click', (e) => {
 
   if (act === 'add-chip') {
     openPicker((symbolId) => {
-      character.chips.push({ id: uid(), symbolId, value: 0 });
+      // A status that's on the board has at least one stack; starting at 0
+      // meant every attach was followed by a pointless click of +.
+      character.chips.push({ id: uid(), symbolId, value: 1 });
       renderBoard();
       save();
     });
@@ -233,6 +321,14 @@ board.addEventListener('click', (e) => {
     renderBoard();
     save();
   }
+});
+
+// The number carries a tabindex, so keyboard users get at the edit box too.
+board.addEventListener('keydown', (e) => {
+  if (e.target.dataset.act !== 'edit-value') return;
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  e.target.click();
 });
 
 // Typing must not trigger a redraw, or the field loses focus mid-word.
@@ -274,6 +370,16 @@ $('#sort-init').addEventListener('click', () => {
   });
   state.initSortDesc = !state.initSortDesc;
   updateSortLabel();
+  renderBoard();
+  save();
+});
+
+/* --------------------------------------------------- clear between fights */
+
+$('#clear-statuses').addEventListener('click', () => {
+  if (!state.characters.some((c) => c.chips.length)) return;
+  if (!confirm('Clear all statuses from every character?')) return;
+  for (const c of state.characters) c.chips = [];
   renderBoard();
   save();
 });

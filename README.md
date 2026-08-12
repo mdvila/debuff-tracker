@@ -3,8 +3,8 @@
 A desktop board for tracking stacking status effects across characters during a game.
 
 ```
-⠿ [18] Norma   [−] (Rupture) 5 [+]   [−] (Bleed) 1 [+]     +  ▲ ▼ ⚓ ×
-⠿ [ 7] Sofia   [−] (Sinking) 4 [+]   [−] (Poise)  9 [+]    +  ▲ ▼ ⚓ ×
+⠿ [18] Norma   [−] (Rupture) 5 [+]   [−] (Bleed) 1 [+]     +  ⊘ ▲ ▼ ⚓ ×
+⠿ [ 7] Sofia   [−] (Sinking) 4 [+]   [−] (Poise)  9 [+]    +  ⊘ ▲ ▼ ⚓ ×
 ```
 
 ## Running it
@@ -29,7 +29,14 @@ npm start
   grip is a separate handle so row dragging never collides with editing a name or
   rearranging chips.
 - The row's **+** button attaches a status. The picker is searchable — just start typing.
+  A new status arrives at **1**: if it's on the board, the character has at least one stack of it.
 - Each status is a chip: **−**, icon, number, **+**, and **×** to remove it. Values stop at 0.
+- **Click the number to type into it** rather than clicking **+** twelve times. A plain number
+  replaces the value, `+5` adds five, `-3` subtracts three; subtracting past zero stops at 0.
+  **Enter** commits, **Esc** cancels, and anything that isn't a number is ignored.
+- **⊘** on the row drops every status from that character. **Clear statuses** in the header does
+  the same for the whole board, after a confirmation. Names, order, initiative and the legend all
+  survive either one. Both buttons go grey when there is nothing to clear.
 - **⚓ Anchor** at the end of the row locks the symbols in place. This is the default, so
   the constant clicking of **+**/**−** during play can never knock them out of order.
   Click the anchor to **unanchor**: the row turns dashed and the chips can be dragged
@@ -102,9 +109,10 @@ Run anyway*. Signing needs a paid code-signing certificate.
 npm run selftest        # drives the real UI end to end, exits non-zero on failure
 ```
 
-The self-test builds the example board, exercises the counters, the anchor lock, chip
-reordering, cross-row rejection, the legend, saved lists, and a full reload from disk. It
-runs against a throwaway data folder and never touches your real board.
+The self-test builds the example board, exercises the counters, typing values into a chip,
+the anchor lock, chip reordering, cross-row rejection, the legend, saved lists, a full reload
+from disk, and clearing a row and the whole board. It runs against a throwaway data folder and
+never touches your real board.
 
 Layout: `main.js` (window, `icon://` protocol, IPC), `preload.js` (the only renderer bridge),
 `renderer/` (`app.js` state and rendering, `store.js` debounced persistence).

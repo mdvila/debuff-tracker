@@ -58,11 +58,12 @@ const SCENARIO = `(async () => {
   report.pickedRupture = await addChip(rows()[0], 'Rupture');
   report.pickedBleed   = await addChip(rows()[0], 'Bleed');
   report.chipCount     = chips(rows()[0]).length;
+  // a status that has just been attached exists, so it starts at 1, not 0
+  report.freshValues   = chips(rows()[0]).map((x) => x.querySelector('.chip-value').textContent);
 
   // --- counters ------------------------------------------------------------
   let c = chips(rows()[0]);
-  for (let i = 0; i < 5; i++) click(c[0].querySelector('[data-act="inc"]'));
-  click(c[1].querySelector('[data-act="inc"]'));
+  for (let i = 0; i < 4; i++) click(c[0].querySelector('[data-act="inc"]'));   // 1 -> 5
   report.values = chips(rows()[0]).map((x) => x.querySelector('.chip-value').textContent);
 
   // clamp: three decrements on a value of 1 must stop at 0, not go negative
@@ -71,6 +72,28 @@ const SCENARIO = `(async () => {
   report.clamped = chips(rows()[0])[1].querySelector('.chip-value').textContent;
   report.decDisabledAtZero = chips(rows()[0])[1].querySelector('[data-act="dec"]').disabled;
   click(chips(rows()[0])[1].querySelector('[data-act="inc"]'));   // back to 1
+
+  // --- typing a number straight into the chip ------------------------------
+  async function editValue(chipNode, text, key = 'Enter') {
+    click(chipNode.querySelector('.chip-value'));
+    await sleep(10);
+    const box = chipNode.querySelector('.chip-value-input');
+    if (!box) return null;
+    box.value = text;
+    box.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    await sleep(10);
+    return chipNode.querySelector('.chip-value').textContent;
+  }
+
+  const target = () => chips(rows()[0])[1];
+  report.editSet     = await editValue(target(), '12');            // replace outright
+  report.editAdd     = await editValue(target(), '+5');            // 12 + 5
+  report.editSub     = await editValue(target(), '-3');            // 17 - 3
+  report.editGarbage = await editValue(target(), 'abc');           // ignored, stays 14
+  report.editEscaped = await editValue(target(), '7', 'Escape');   // cancelled, stays 14
+  report.editClamped = await editValue(target(), '-99');           // stops at 0
+  report.editDecDisabled = target().querySelector('[data-act="dec"]').disabled;
+  report.editRestored = await editValue(target(), '1');            // back to 1 for later checks
 
   // --- anchor: drag must be inert while anchored ---------------------------
   function drag(src, target, after) {
@@ -102,6 +125,11 @@ const SCENARIO = `(async () => {
   await sleep(10);
   report.orderAfterDrag = names(rows()[0]);
   report.valuesAfterDrag = chips(rows()[0]).map((x) => x.querySelector('.chip-value').textContent);
+
+  // editing on an unanchored row is the case the draggable toggle exists for
+  report.editWhileUnanchored = await editValue(chips(rows()[0])[0], '+2');   // 1 -> 3
+  report.draggableAfterEdit = chips(rows()[0])[0].draggable;
+  await editValue(chips(rows()[0])[0], '1');                                 // back to 1
 
   // --- a chip must not cross into another character's row ------------------
   click(document.querySelector('#add-character'));
@@ -245,6 +273,38 @@ const SCENARIO = `(async () => {
   return report;
 })()`;
 
+/* Clearing runs last: it empties the board the persistence checks rely on. */
+const CLEAR_SCENARIO = `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const click = (el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  const rows = () => [...document.querySelectorAll('.char-row')];
+  const counts = () => rows().map((r) => r.querySelectorAll('.chip').length);
+
+  window.confirm = () => true;
+  for (let i = 0; i < 100 && !window.__ready; i++) await sleep(50);
+
+  const report = {};
+  report.countsBefore = counts();
+  report.emptyRowClearDisabled =
+    rows().at(-1).querySelector('[data-act="clear-row"]').disabled;
+  report.headerEnabledBefore = !document.querySelector('#clear-statuses').disabled;
+
+  // one row's clear must leave every other row alone
+  click(rows()[1].querySelector('[data-act="clear-row"]'));
+  await sleep(10);
+  report.countsAfterRowClear = counts();
+
+  click(document.querySelector('#clear-statuses'));
+  await sleep(10);
+  report.countsAfterBoardClear = counts();
+  report.namesAfterClear = rows().map((r) => r.querySelector('.char-name').value);
+  report.legendAfterClear = document.querySelectorAll('.legend-row').length;
+  report.headerDisabledAfter = document.querySelector('#clear-statuses').disabled;
+
+  await sleep(600);   // let the debounced write land
+  return report;
+})()`;
+
 const AFTER_RELOAD = `(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   for (let i = 0; i < 100 && !window.__ready; i++) await sleep(50);
@@ -276,10 +336,23 @@ module.exports = function selftest(win, dataFile) {
 
       check('symbol picker finds icons by name', r.pickedRupture && r.pickedBleed);
       check('two chips attached to one character', r.chipCount === 2, `got ${r.chipCount}`);
+      check('a new status starts at 1', JSON.stringify(r.freshValues) === '["1","1"]',
+        JSON.stringify(r.freshValues));
       check('+ increments to 5 and 1', JSON.stringify(r.values) === '["5","1"]',
         JSON.stringify(r.values));
       check('- clamps at 0', r.clamped === '0', `got ${r.clamped}`);
       check('- disabled at 0', r.decDisabledAtZero === true);
+
+      // --- typing into the number ------------------------------------------
+      check('a typed number replaces the value', r.editSet === '12', `got ${r.editSet}`);
+      check('+5 adds to the value', r.editAdd === '17', `got ${r.editAdd}`);
+      check('-3 subtracts from the value', r.editSub === '14', `got ${r.editSub}`);
+      check('garbage input leaves the value alone', r.editGarbage === '14',
+        `got ${r.editGarbage}`);
+      check('Escape cancels an edit', r.editEscaped === '14', `got ${r.editEscaped}`);
+      check('subtracting past zero clamps at 0', r.editClamped === '0', `got ${r.editClamped}`);
+      check('- disabled after an edit lands on 0', r.editDecDisabled === true);
+      check('the edited value is back to 1', r.editRestored === '1', `got ${r.editRestored}`);
 
       check('anchored row rejects drag',
         JSON.stringify(r.orderWhileAnchored) === JSON.stringify(r.orderBefore),
@@ -291,6 +364,9 @@ module.exports = function selftest(win, dataFile) {
         `${r.orderBefore} -> ${r.orderAfterDrag}`);
       check('values travel with their symbol',
         JSON.stringify(r.valuesAfterDrag) === '["1","5"]', JSON.stringify(r.valuesAfterDrag));
+      check('a value can be typed on an unanchored row', r.editWhileUnanchored === '3',
+        `got ${r.editWhileUnanchored}`);
+      check('the chip is draggable again after an edit', r.draggableAfterEdit === true);
       check('chip cannot move to another character',
         r.rowACountAfterCross === 2 && r.rowBCountAfterCross === 1,
         `${r.rowACountAfterCross}/${r.rowBCountAfterCross}`);
@@ -388,6 +464,31 @@ module.exports = function selftest(win, dataFile) {
       check('legend restored', a.legendRows === 1);
       check('saved lists restored', a.presets === 1);
       check('icons render after restart', a.brokenImages === 0, `${a.brokenImages} broken`);
+
+      // --- clearing between fights -------------------------------------------
+      const cl = await win.webContents.executeJavaScript(CLEAR_SCENARIO, true);
+      check('clear is dead on a row with no statuses', cl.emptyRowClearDisabled === true);
+      check('clear statuses is live while chips exist', cl.headerEnabledBefore === true);
+      check('a row clear empties only that row',
+        JSON.stringify(cl.countsBefore) === '[1,2,0]'
+        && JSON.stringify(cl.countsAfterRowClear) === '[1,0,0]',
+        `${JSON.stringify(cl.countsBefore)} -> ${JSON.stringify(cl.countsAfterRowClear)}`);
+      check('clear statuses empties every row',
+        JSON.stringify(cl.countsAfterBoardClear) === '[0,0,0]',
+        JSON.stringify(cl.countsAfterBoardClear));
+      check('characters survive the clear', cl.namesAfterClear.join() === 'Sofia,Norma,Ghost',
+        cl.namesAfterClear.join());
+      check('the legend survives the clear', cl.legendAfterClear === 1,
+        String(cl.legendAfterClear));
+      check('clear statuses disables once the board is empty',
+        cl.headerDisabledAfter === true);
+
+      const cleared = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+      check('the cleared board is what hit the disk',
+        cleared.characters.length === 3
+        && cleared.characters.every((c) => c.chips.length === 0),
+        JSON.stringify(cleared.characters.map((c) => c.chips.length)));
+      check('the clear did not touch the saved lists', cleared.presets.length === 1);
     } catch (err) {
       check('self-test ran to completion', false, err.message);
     }
