@@ -305,6 +305,100 @@ const CLEAR_SCENARIO = `(async () => {
   return report;
 })()`;
 
+/* Layout runs after clearing: it only needs rows, not chips. */
+const LAYOUT_SCENARIO = `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const click = (el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  const rows = () => [...document.querySelectorAll('.char-row')];
+  const order = () => rows().map((r) => r.querySelector('.char-name').value);
+  const board = document.querySelector('#board');
+  const toggle = document.querySelector('#toggle-columns');
+  const splitter = document.querySelector('#v-split');
+  const cssVar = (el, n) => getComputedStyle(el).getPropertyValue(n).trim();
+  const twoCols = () => board.classList.contains('cols-2');
+
+  const pdown = (el, x) => el.dispatchEvent(
+    new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x }));
+  const pmove = (x) => window.dispatchEvent(
+    new PointerEvent('pointermove', { bubbles: true, clientX: x }));
+  const pup = () => window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+  const dragTo = (handle, from, to) => { pdown(handle, from); pmove(to); pup(); };
+
+  for (let i = 0; i < 100 && !window.__ready; i++) await sleep(50);
+  const report = {};
+
+  // --- the columns toggle ---------------------------------------------------
+  report.colsDefault = twoCols();
+  report.labelOne = toggle.textContent;
+
+  click(toggle);
+  await sleep(10);
+  report.colsAfterToggle = twoCols();
+  report.labelTwo = toggle.textContent;
+  report.rowsVar = cssVar(board, '--rows');          // 3 characters -> 2 rows
+  report.nameWidthTwo = cssVar(document.body, '--name-w');
+
+  click(toggle);
+  await sleep(10);
+  report.colsBack = twoCols();
+  report.nameWidthOne = cssVar(document.body, '--name-w');
+
+  // --- dragging the name column, and it surviving a toggle round trip -------
+  click(toggle);                                     // back to two columns
+  await sleep(10);
+  const grip = document.querySelector('.name-grip');
+  const nameLeft = grip.closest('.char-row').querySelector('.char-name')
+    .getBoundingClientRect().left;
+  dragTo(grip, nameLeft + 110, nameLeft + 140);
+  await sleep(10);
+  report.nameWidthDragged = cssVar(document.body, '--name-w');
+
+  click(toggle);
+  await sleep(10);
+  report.nameWidthOneAfterDrag = cssVar(document.body, '--name-w');
+  click(toggle);
+  await sleep(10);
+  report.nameWidthTwoRestored = cssVar(document.body, '--name-w');
+
+  // --- dragging the pane divider -------------------------------------------
+  const w = window.innerWidth;
+  dragTo(splitter, w - 323, w - 403);
+  await sleep(10);
+  report.sideDragged = cssVar(document.body, '--side-w');
+
+  dragTo(splitter, w - 403, w + 200);                // shoved past the minimum
+  await sleep(10);
+  report.sideClamped = cssVar(document.body, '--side-w');
+
+  splitter.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  await sleep(10);
+  report.sideReset = cssVar(document.body, '--side-w');
+
+  // --- reordering still works while split into columns ---------------------
+  report.orderBefore = order();
+  click(rows()[1].querySelector('[data-act="move-up"]'));
+  await sleep(10);
+  report.orderAfterUp = order();
+  click(rows()[0].querySelector('[data-act="move-down"]'));
+  await sleep(10);
+  report.orderRestored = order();
+
+  await sleep(600);   // let the debounced write land
+  return report;
+})()`;
+
+const AFTER_LAYOUT_RELOAD = `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 100 && !window.__ready; i++) await sleep(50);
+  const cssVar = (n) => getComputedStyle(document.body).getPropertyValue(n).trim();
+  return {
+    twoCols: document.querySelector('#board').classList.contains('cols-2'),
+    sideWidth: cssVar('--side-w'),
+    nameWidth: cssVar('--name-w'),
+    label: document.querySelector('#toggle-columns').textContent,
+  };
+})()`;
+
 const AFTER_RELOAD = `(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   for (let i = 0; i < 100 && !window.__ready; i++) await sleep(50);
@@ -489,6 +583,51 @@ module.exports = function selftest(win, dataFile) {
         && cleared.characters.every((c) => c.chips.length === 0),
         JSON.stringify(cleared.characters.map((c) => c.chips.length)));
       check('the clear did not touch the saved lists', cleared.presets.length === 1);
+
+      // --- adjustable layout --------------------------------------------------
+      const ly = await win.webContents.executeJavaScript(LAYOUT_SCENARIO, true);
+      check('the board starts as a single list', ly.colsDefault === false);
+      check('the toggle names the current layout',
+        ly.labelOne === '1 column' && ly.labelTwo === '2 columns',
+        `${ly.labelOne} / ${ly.labelTwo}`);
+      check('the toggle splits the board in two', ly.colsAfterToggle === true);
+      check('an odd cast rounds the first column up', ly.rowsVar === '2', ly.rowsVar);
+      check('the toggle returns to a single list', ly.colsBack === false);
+
+      check('the name column narrows on two columns', ly.nameWidthTwo === '110px',
+        ly.nameWidthTwo);
+      check('the name column returns to its one-column width', ly.nameWidthOne === '170px',
+        ly.nameWidthOne);
+      check('the name column can be dragged', ly.nameWidthDragged === '140px',
+        ly.nameWidthDragged);
+      check('each column count keeps its own name width',
+        ly.nameWidthOneAfterDrag === '170px' && ly.nameWidthTwoRestored === '140px',
+        `${ly.nameWidthOneAfterDrag} / ${ly.nameWidthTwoRestored}`);
+
+      check('the divider resizes the side panel', ly.sideDragged === '400px', ly.sideDragged);
+      check('the divider clamps at its minimum', ly.sideClamped === '220px', ly.sideClamped);
+      check('double-clicking the divider resets it', ly.sideReset === '320px', ly.sideReset);
+
+      check('rows still reorder while split into columns',
+        JSON.stringify(ly.orderAfterUp) === '["Norma","Sofia","Ghost"]'
+        && JSON.stringify(ly.orderRestored) === JSON.stringify(ly.orderBefore),
+        `${JSON.stringify(ly.orderAfterUp)} / ${JSON.stringify(ly.orderRestored)}`);
+
+      const withLayout = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+      check('layout persisted',
+        withLayout.layout.columns === 2
+        && withLayout.layout.sideWidth === 320
+        && withLayout.layout.nameWidth.one === 170
+        && withLayout.layout.nameWidth.two === 140,
+        JSON.stringify(withLayout.layout));
+
+      win.reload();
+      await new Promise((res) => win.webContents.once('did-finish-load', res));
+      const lr = await win.webContents.executeJavaScript(AFTER_LAYOUT_RELOAD, true);
+      check('two columns restored after restart', lr.twoCols === true);
+      check('divider position restored after restart', lr.sideWidth === '320px', lr.sideWidth);
+      check('name width restored after restart', lr.nameWidth === '140px', lr.nameWidth);
+      check('the toggle label matches the restored layout', lr.label === '2 columns', lr.label);
     } catch (err) {
       check('self-test ran to completion', false, err.message);
     }

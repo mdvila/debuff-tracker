@@ -17,6 +17,7 @@
                 title="Reorder the characters by their initiative number">Sort by init ↓</button>
         <button id="clear-statuses" class="ghost-btn" type="button"
                 title="Remove every status from every character — names, order and legend stay">Clear statuses</button>
+        <button id="toggle-columns" class="ghost-btn" type="button">1 column</button>
         <span id="save-state" class="save-state"></span>
       </div>
     </header>
@@ -29,6 +30,10 @@
 
     <button id="add-character" class="add-character" type="button">+ Add character</button>
   </main>
+
+  <!-- Drag to re-split the board and the side panel; double-click to reset. -->
+  <div id="v-split" class="splitter" role="separator" aria-orientation="vertical"
+       title="Drag to resize · double-click to reset"></div>
 
   <aside id="side-pane">
 

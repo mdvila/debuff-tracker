@@ -44,6 +44,85 @@ function iconImg(symbolId, className) {
   return img;
 }
 
+/* ----------------------------------------------------------------- layout */
+
+const LIMITS = window.Store.LIMITS;
+
+/** The name width is remembered per column count, so toggling doesn't clobber it. */
+const nameKey = () => (state.layout.columns === 2 ? 'two' : 'one');
+
+/** Widest the side panel may get right now — the board keeps room for its header. */
+const maxSideWidth = () =>
+  Math.max(LIMITS.side.min, Math.min(LIMITS.side.max, window.innerWidth - 520));
+
+function applyLayout() {
+  const l = state.layout;
+  document.body.style.setProperty('--side-w', `${l.sideWidth}px`);
+  document.body.style.setProperty('--name-w', `${l.nameWidth[nameKey()]}px`);
+
+  const btn = $('#toggle-columns');
+  btn.textContent = l.columns === 2 ? '2 columns' : '1 column';
+  btn.title = l.columns === 2
+    ? 'Back to a single list'
+    : 'Split the board into two columns';
+}
+
+/** Re-clamp a stored width that no longer fits, e.g. after the window shrank. */
+function clampSideWidth() {
+  const next = Math.min(maxSideWidth(), Math.max(LIMITS.side.min, state.layout.sideWidth));
+  if (next === state.layout.sideWidth) return false;
+  state.layout.sideWidth = next;
+  return true;
+}
+
+/**
+ * Shared horizontal drag for both resizers. Window-level listeners rather than
+ * setPointerCapture: capture keys off a real pointerId, which the self-test's
+ * synthetic events don't carry.
+ */
+function beginDrag(handle, onMove, onDone) {
+  const move = (e) => onMove(e.clientX);
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    document.body.classList.remove('resizing');
+    handle.classList.remove('dragging');
+    onDone();
+  };
+  document.body.classList.add('resizing');
+  handle.classList.add('dragging');
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+}
+
+const splitter = $('#v-split');
+
+splitter.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  beginDrag(splitter, (clientX) => {
+    state.layout.sideWidth = Math.min(maxSideWidth(),
+      Math.max(LIMITS.side.min, Math.round(window.innerWidth - clientX - 3)));
+    applyLayout();
+  }, save);
+});
+
+splitter.addEventListener('dblclick', () => {
+  state.layout.sideWidth = Math.min(maxSideWidth(), LIMITS.side.default);
+  applyLayout();
+  save();
+});
+
+window.addEventListener('resize', () => {
+  if (clampSideWidth()) { applyLayout(); save(); }
+});
+
+$('#toggle-columns').addEventListener('click', () => {
+  state.layout.columns = state.layout.columns === 2 ? 1 : 2;
+  applyLayout();
+  renderBoard();
+  save();
+});
+
 /* ------------------------------------------------------------ board render */
 
 function chipEl(character, chip) {
@@ -178,7 +257,13 @@ function rowEl(character, index, total) {
   name.value = character.name;
   name.placeholder = 'Name…';
   name.dataset.act = 'name';
+  name.title = character.name;   // a narrowed field clips; an <input> can't ellipsize
   row.append(name);
+
+  const nameGrip = document.createElement('span');
+  nameGrip.className = 'name-grip';
+  nameGrip.title = 'Drag to resize the name column';
+  row.append(nameGrip);
 
   const chips = document.createElement('div');
   chips.className = 'chips';
@@ -236,6 +321,9 @@ function rowEl(character, index, total) {
 
 function renderBoard() {
   const total = state.characters.length;
+  board.classList.toggle('cols-2', state.layout.columns === 2);
+  // An explicit row count is what makes grid-auto-flow: column fill downwards first.
+  board.style.setProperty('--rows', Math.max(1, Math.ceil(total / 2)));
   board.replaceChildren(...state.characters.map((c, i) => rowEl(c, i, total)));
   boardEmpty.hidden = total > 0;
   $('#sort-init').disabled = total < 2;
@@ -323,6 +411,21 @@ board.addEventListener('click', (e) => {
   }
 });
 
+// Every row's grip drives the one shared --name-w, so the column moves as a unit.
+board.addEventListener('pointerdown', (e) => {
+  const grip = e.target.closest('.name-grip');
+  if (!grip) return;
+  e.preventDefault();
+  const left = grip.closest('.char-row').querySelector('.char-name')
+    .getBoundingClientRect().left;
+
+  beginDrag(grip, (clientX) => {
+    state.layout.nameWidth[nameKey()] = Math.min(LIMITS.name.max,
+      Math.max(LIMITS.name.min, Math.round(clientX - left)));
+    applyLayout();
+  }, save);
+});
+
 // The number carries a tabindex, so keyboard users get at the edit box too.
 board.addEventListener('keydown', (e) => {
   if (e.target.dataset.act !== 'edit-value') return;
@@ -340,6 +443,7 @@ board.addEventListener('input', (e) => {
 
   if (act === 'name') {
     character.name = e.target.value;
+    e.target.title = character.name;
   } else {
     const raw = e.target.value.trim();
     const n = Number.parseInt(raw, 10);
@@ -820,6 +924,8 @@ window.addEventListener('beforeunload', () => { window.Store.flushNow(); });
 (async function init() {
   await refreshIcons();
   state = await window.Store.load();
+  clampSideWidth();
+  applyLayout();
   updateSortLabel();
   renderBoard();
   renderLegend();

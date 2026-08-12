@@ -43,6 +43,18 @@ npm start
   left and right to rearrange them. A chip can only move within its own row.
   Click the anchor again to lock it.
 
+**Layout**
+
+- **1 column / 2 columns** in the header splits the board into two stacks. The list keeps a
+  single reading order — it runs down the left column and picks up at the top of the right — so
+  sorting by initiative still reads top to bottom. Moving a row off the bottom of the left column
+  lands it at the top of the right, whether you use **▲ ▼** or the **⠿** grip.
+- **Drag the divider** between the board and the side panel to re-split the window.
+  Double-click it to snap back to the default. It stops before either side becomes unusable.
+- **Drag the right edge of a name field** to widen or narrow the name column; every row follows.
+  Two columns start the names narrower, since the row has half the width to play with, and each
+  column count remembers its own name width — switching back and forth doesn't lose either.
+
 **Side panel (right)**
 
 - **Legend** — pick a symbol and write what it means in this game. That text then labels
@@ -74,7 +86,8 @@ touched by the script.
 
 `%APPDATA%\debuff-tracker\` (the **Data folder** button opens it):
 
-- `data.json` — characters, chips, values, anchor states, legend, saved lists.
+- `data.json` — characters, chips, values, anchor states, legend, saved lists, and the layout
+  (divider position, column count, name column widths).
   Written via a temp file and rename, so an interrupted write can't corrupt the board.
 - `icons/` — icons you imported.
 
@@ -111,8 +124,9 @@ npm run selftest        # drives the real UI end to end, exits non-zero on failu
 
 The self-test builds the example board, exercises the counters, typing values into a chip,
 the anchor lock, chip reordering, cross-row rejection, the legend, saved lists, a full reload
-from disk, and clearing a row and the whole board. It runs against a throwaway data folder and
-never touches your real board.
+from disk, clearing a row and the whole board, and the adjustable layout — the column toggle, both
+drag handles and their clamps, and the layout surviving a restart. It runs against a throwaway data
+folder and never touches your real board.
 
 Layout: `main.js` (window, `icon://` protocol, IPC), `preload.js` (the only renderer bridge),
 `renderer/` (`app.js` state and rendering, `store.js` debounced persistence).

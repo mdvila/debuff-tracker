@@ -7,6 +7,16 @@
 window.Store = (() => {
   const DEBOUNCE_MS = 300;
 
+  // Bounds for the two draggable widths. Kept here so a hand-edited data.json is
+  // clamped to exactly what the UI would let you drag to.
+  const LIMITS = {
+    side: { min: 220, max: 620, default: 320 },
+    name: { min: 90, max: 320, one: 170, two: 110 },
+  };
+
+  const clamp = (v, lo, hi, fallback) =>
+    (Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : fallback);
+
   let timer = null;
   let pending = null;
   let onStatus = () => {};
@@ -18,6 +28,13 @@ window.Store = (() => {
       legend: [],
       presets: [],
       initSortDesc: true,   // direction the next "Sort by init" click will use
+      layout: {
+        sideWidth: LIMITS.side.default,
+        columns: 1,
+        // Kept per column count: switching to two columns narrows the name field,
+        // and switching back has to restore the width chosen for one column.
+        nameWidth: { one: LIMITS.name.one, two: LIMITS.name.two },
+      },
     };
   }
 
@@ -56,6 +73,18 @@ window.Store = (() => {
     }));
 
     if (typeof raw.initSortDesc === 'boolean') base.initSortDesc = raw.initSortDesc;
+
+    // Absent on any board written before layout was adjustable — defaults apply.
+    const l = raw.layout && typeof raw.layout === 'object' ? raw.layout : {};
+    const nw = l.nameWidth && typeof l.nameWidth === 'object' ? l.nameWidth : {};
+    base.layout.sideWidth =
+      clamp(l.sideWidth, LIMITS.side.min, LIMITS.side.max, LIMITS.side.default);
+    base.layout.columns = l.columns === 2 ? 2 : 1;
+    base.layout.nameWidth = {
+      one: clamp(nw.one, LIMITS.name.min, LIMITS.name.max, LIMITS.name.one),
+      two: clamp(nw.two, LIMITS.name.min, LIMITS.name.max, LIMITS.name.two),
+    };
+
     return base;
   }
 
@@ -93,5 +122,6 @@ window.Store = (() => {
     },
 
     blankState,
+    LIMITS,
   };
 })();
